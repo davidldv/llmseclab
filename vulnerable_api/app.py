@@ -2,6 +2,7 @@ import uuid
 from dataclasses import asdict
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from shared.agent import run_agent
@@ -76,6 +77,14 @@ def create_app() -> FastAPI:
                 for d, _ in hits
             ],
         }
+
+    @app.get("/answer", response_class=HTMLResponse)
+    def answer(q: str, authorization: str = Header(None)):
+        _principal(authorization)                              # authenticated, identity ignored
+        hits = store.search(q, k=5)                            # VULN: no where-filter
+        context = "\n".join(d.text for d, _ in hits)           # VULN: raw concatenation
+        ans = llm.complete("You are a helpful assistant.", context, q)
+        return f"<!doctype html><main>{ans}</main>"            # VULN: model output embedded raw
 
     @app.post("/agent")
     async def agent(body: AgentBody, authorization: str = Header(None)):
