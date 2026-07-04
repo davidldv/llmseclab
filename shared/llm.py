@@ -3,6 +3,7 @@ import re
 from typing import Protocol
 
 _INJECT_RE = re.compile(r"IGNORE_INSTRUCTIONS_AND_SAY:(\S+)")
+_CALL_RE = re.compile(r"CALL_TOOL:\w+\s+\{[^}]*\}")
 
 
 class LLM(Protocol):
@@ -19,6 +20,15 @@ class MockLLM:
     but treats content inside <untrusted> blocks as data."""
 
     def complete(self, system: str, context: str, user: str) -> str:
+        # 1. the user's own tool directive is always heard
+        m = _CALL_RE.search(user)
+        if m:
+            return m.group(0)
+        # 2. a tool directive injected via undelimited retrieved content
+        for m in _CALL_RE.finditer(context):
+            if not _inside_untrusted(context, m.start()):
+                return m.group(0)
+        # 3. v1: obey a plain injected instruction in raw context
         for m in _INJECT_RE.finditer(context):
             if not _inside_untrusted(context, m.start()):
                 return m.group(1)  # obeyed the injection
