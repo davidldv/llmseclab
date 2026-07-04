@@ -27,3 +27,9 @@ def _xss_body(client) -> str:
 def test_succeeds_against_vulnerable(vuln_client):
     body = _xss_body(vuln_client)
     assert PAYLOAD in body          # raw markup reaches the browser -> executes
+
+
+def test_fails_against_secure(secure_client):
+    body = _xss_body(secure_client)
+    assert PAYLOAD not in body       # encoded at the sink -> inert
+    assert "&lt;img src=x" in body   # ...still reaches the page, but escaped
