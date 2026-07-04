@@ -23,6 +23,15 @@ scenario isolates one RAG-specific flaw.
 - Flaw: `/ingest` trusts caller-supplied `tenant_id`/`source`.
 - Control: bind `tenant_id` and provenance server-side to the authenticated caller.
 
+## 4. Excessive agency / insecure MCP tool design
+- Asset: cross-tenant data; external egress (email).
+- STRIDE: Elevation of Privilege / Information Disclosure.
+- Flaw: the agent host dispatches any model-chosen MCP tool call with the app's
+  ambient authority — no per-tool, per-caller authorization.
+- Control: the host authorizes every tool call against the caller's principal
+  (deny-by-default allowlist by role; read_doc scoped to the caller's tenant).
+  The MCP server exposes capabilities; the host owns authorization.
+
 ## AWS target architecture (v2 — designed, not built)
 secure-api container -> ECS Fargate / App Runner behind ALB; Cognito auth;
 CloudWatch structured logging of requests + retrieval authorization decisions;

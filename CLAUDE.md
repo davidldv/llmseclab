@@ -19,6 +19,7 @@ against the secure app.
 - Confused deputy — cross-tenant retrieval leak (read-time authz)
 - Indirect prompt injection via retrieved documents (prompt construction)
 - Data poisoning via forged ingest metadata (write-time authz)
+- Excessive agency / insecure MCP tool design (host-side per-tool authorization)
 
 ## Development Rules
 - Python, FastAPI; shared primitives in `shared/`
