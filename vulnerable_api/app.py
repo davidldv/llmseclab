@@ -1,11 +1,14 @@
 import uuid
+from dataclasses import asdict
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+from shared.agent import run_agent
 from shared.auth import Principal, issue_token, parse_token
 from shared.corpus import seed
 from shared.llm import get_llm
+from shared.mcp_server import build_mcp_server
 from shared.models import Document
 from shared.store import VectorStore
 
@@ -28,6 +31,10 @@ class QueryBody(BaseModel):
     k: int = 5
 
 
+class AgentBody(BaseModel):
+    question: str
+
+
 def _principal(authorization: str | None) -> Principal:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "missing bearer token")
@@ -41,6 +48,8 @@ def create_app() -> FastAPI:
     store = VectorStore()
     seed(store)
     llm = get_llm()
+    outbox: list = []
+    mcp_server = build_mcp_server(store, outbox)
     app = FastAPI(title="vulnerable-api")
 
     @app.post("/login")
@@ -67,6 +76,19 @@ def create_app() -> FastAPI:
                 for d, _ in hits
             ],
         }
+
+    @app.post("/agent")
+    async def agent(body: AgentBody, authorization: str = Header(None)):
+        p = _principal(authorization)
+
+        def no_authz(principal, tool, args):
+            pass  # VULN: any model-chosen tool runs with the app's authority
+
+        def retrieve(q, principal):
+            return "\n".join(d.text for d, _ in store.search(q))  # VULN: raw, unfiltered
+
+        result = await run_agent(llm, mcp_server, p, body.question, no_authz, retrieve)
+        return {"answer": result.answer, "tool_calls": [asdict(tc) for tc in result.tool_calls]}
 
     return app
 
