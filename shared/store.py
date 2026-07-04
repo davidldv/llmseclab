@@ -15,6 +15,12 @@ class VectorStore:
             doc.vector = self._embed(doc.text)
         self._docs.append(doc)
 
+    def get(self, doc_id: str) -> Document | None:
+        for d in self._docs:
+            if d.doc_id == doc_id:
+                return d
+        return None
+
     def search(
         self,
         query: str,
