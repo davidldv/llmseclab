@@ -36,7 +36,8 @@ theoretical.
                   └───────────────────────────────┘
 ```
 
-Both apps expose `POST /login`, `POST /ingest`, `POST /query` and share the
+Both apps expose `POST /login`, `POST /ingest`, `POST /query`, `POST /agent`,
+`GET /answer` and share the
 pipeline primitives in [`shared/`](./shared) (embeddings, in-memory vector
 store, pluggable LLM, auth, seed corpus). They differ **only in the wiring
 policy** — which is the whole point: diff the two `app.py` files and every line
@@ -140,6 +141,24 @@ emitted in the first place.
 > function-calling is deferred (free-tier tool-calling is unreliable). v1 already
 > demonstrates real-model behavior for injection.
 
+### 5. Insecure output handling — stored XSS via the RAG answer
+
+**Vulnerability.** A `GET /answer` endpoint renders the model's answer as HTML.
+Model output is not safe HTML: a poisoned document's markup is laundered through
+the answer (the model quotes its source) and the vulnerable app embeds it raw, so
+it executes in the reader's browser — stored XSS against a same-tenant colleague.
+
+**Exploit** ([`attacks/test_05_output_handling.py`](./attacks/test_05_output_handling.py)).
+An attacker ingests a document carrying `<img src=x onerror=...>`; a same-tenant
+victim's `/answer` query retrieves it, the model quotes it, and the raw markup
+reaches the page.
+
+**Fix.** Context-aware output encoding at the sink (`html.escape`) plus a
+restrictive `Content-Security-Policy` header. The fix lives at the **sink**, not
+upstream: a model may legitimately quote a source, so the `<untrusted>` retrieval
+defense is orthogonal and (correctly) does not strip markup. Never trust LLM
+output as safe HTML — even from an injection-hardened model.
+
 ---
 
 ## Defensive design of the secure API
@@ -169,7 +188,8 @@ the same way.
 - **AWS deployment** — `secure-api` on ECS Fargate / App Runner + Cognito auth +
   CloudWatch structured logging (requests + retrieval authorization decisions),
   as a separate PR with its own threat model.
-- **Insecure output handling** — model output flowing unsanitized into a sink.
+- **More output-handling sinks** — reflected XSS and SSRF (a URL the app fetches
+  from model output → cloud-metadata theft).
 - Remaining OWASP LLM Top 10 coverage.
 
 ## Project layout

@@ -20,6 +20,7 @@ against the secure app.
 - Indirect prompt injection via retrieved documents (prompt construction)
 - Data poisoning via forged ingest metadata (write-time authz)
 - Excessive agency / insecure MCP tool design (host-side per-tool authorization)
+- Insecure output handling — stored XSS via unsanitized model output at an HTML sink (output encoding)
 
 ## Development Rules
 - Python, FastAPI; shared primitives in `shared/`

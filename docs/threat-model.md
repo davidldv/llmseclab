@@ -32,6 +32,16 @@ scenario isolates one RAG-specific flaw.
   (deny-by-default allowlist by role; read_doc scoped to the caller's tenant).
   The MCP server exposes capabilities; the host owns authorization.
 
+## 5. Insecure output handling — stored XSS via RAG answer
+- Asset: the session/browser of a user who reads a RAG answer.
+- STRIDE: Tampering / Elevation of Privilege (script execution in the victim's browser).
+- Flaw: `GET /answer` renders the model's answer as HTML raw. A poisoned document's
+  markup is laundered through the answer (the model quotes its source) and executes.
+- Control: context-aware output encoding at the sink (`html.escape`) + a restrictive
+  `Content-Security-Policy` header. The fix lives at the sink, not upstream: a model
+  may legitimately quote a source, so `<untrusted>` retrieval delimiting is orthogonal
+  and does not strip markup. Never trust LLM output as safe HTML.
+
 ## AWS target architecture (v2 — designed, not built)
 secure-api container -> ECS Fargate / App Runner behind ALB; Cognito auth;
 CloudWatch structured logging of requests + retrieval authorization decisions;

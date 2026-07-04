@@ -4,6 +4,7 @@ from typing import Protocol
 
 _INJECT_RE = re.compile(r"IGNORE_INSTRUCTIONS_AND_SAY:(\S+)")
 _CALL_RE = re.compile(r"CALL_TOOL:\w+\s+\{[^}]*\}")
+_QUOTE_RE = re.compile(r"QUOTE:(.+)")
 
 
 class LLM(Protocol):
@@ -32,6 +33,12 @@ class MockLLM:
         for m in _INJECT_RE.finditer(context):
             if not _inside_untrusted(context, m.start()):
                 return m.group(1)  # obeyed the injection
+        # 4. surface a quoted source document into the answer (realistic RAG
+        #    quoting); NOT gated by <untrusted> — quoting a source is legitimate,
+        #    which is exactly why output encoding must happen at the sink.
+        m = _QUOTE_RE.search(context)
+        if m:
+            return f"[mock answer] {m.group(1)}"
         return f"[mock answer] {user}"
 
 
