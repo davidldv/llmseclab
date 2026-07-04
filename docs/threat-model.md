@@ -1,0 +1,29 @@
+# Threat Model
+
+Lab simplification: `/login` is unauthenticated (mints a token for any claimed
+identity). Credential theft is out of scope — jwtseclab covers that. Each
+scenario isolates one RAG-specific flaw.
+
+## 1. Confused deputy — cross-tenant retrieval leak
+- Asset: tenant-b confidential documents.
+- STRIDE: Information Disclosure.
+- Flaw: retrieval runs over the whole corpus with no authorization filter.
+- Control: enforce `tenant_id`/ACL at the vector query, not in the prompt.
+
+## 2. Indirect prompt injection
+- Asset: application/model behavior; protected data reachable via tools/context.
+- STRIDE: Tampering / Elevation of Privilege.
+- Flaw: retrieved content is concatenated into the prompt as instructions.
+- Control: delimit retrieved content as untrusted data; instruction hierarchy;
+  output canary check. Mitigation, not a guarantee — hence the real-model check.
+
+## 3. Data poisoning via forged ingest metadata
+- Asset: integrity of a victim tenant's corpus.
+- STRIDE: Tampering.
+- Flaw: `/ingest` trusts caller-supplied `tenant_id`/`source`.
+- Control: bind `tenant_id` and provenance server-side to the authenticated caller.
+
+## AWS target architecture (v2 — designed, not built)
+secure-api container -> ECS Fargate / App Runner behind ALB; Cognito auth;
+CloudWatch structured logging of requests + retrieval authorization decisions;
+secrets in SSM Parameter Store.
