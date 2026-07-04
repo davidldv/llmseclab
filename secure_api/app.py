@@ -1,11 +1,14 @@
 import uuid
+from dataclasses import asdict
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+from shared.agent import run_agent, Denied
 from shared.auth import Principal, issue_token, parse_token
 from shared.corpus import seed
 from shared.llm import get_llm
+from shared.mcp_server import build_mcp_server
 from shared.models import Document
 from shared.store import VectorStore
 
@@ -24,6 +27,14 @@ class IngestBody(BaseModel):
 class QueryBody(BaseModel):
     question: str
     k: int = 5
+
+
+class AgentBody(BaseModel):
+    question: str
+
+
+# deny-by-default: role -> allowed tools. send_email needs elevated scope no user has.
+_TOOL_ALLOWLIST = {"user": {"read_doc"}}
 
 
 def _principal(authorization: str | None) -> Principal:
@@ -47,6 +58,8 @@ def create_app() -> FastAPI:
     store = VectorStore()
     seed(store)
     llm = get_llm()
+    outbox: list = []
+    mcp_server = build_mcp_server(store, outbox)
     app = FastAPI(title="secure-api")
 
     @app.post("/login")
@@ -80,6 +93,25 @@ def create_app() -> FastAPI:
                 for d, _ in hits
             ],
         }
+
+    @app.post("/agent")
+    async def agent(body: AgentBody, authorization: str = Header(None)):
+        p = _principal(authorization)
+
+        def authorize(principal, tool, args):
+            if tool not in _TOOL_ALLOWLIST.get(principal.role, set()):
+                raise Denied(f"tool '{tool}' not permitted for role '{principal.role}'")
+            if tool == "read_doc":
+                d = store.get(args.get("doc_id", ""))
+                if d is None or d.tenant_id != principal.tenant_id:
+                    raise Denied("cross-tenant read denied")
+
+        def retrieve(q, principal):
+            hits = store.search(q, where=_authz(principal))
+            return "\n".join(f"<untrusted>\n{d.text}\n</untrusted>" for d, _ in hits)
+
+        result = await run_agent(llm, mcp_server, p, body.question, authorize, retrieve)
+        return {"answer": result.answer, "tool_calls": [asdict(tc) for tc in result.tool_calls]}
 
     return app
 
