@@ -9,6 +9,9 @@ from urllib.parse import urlparse
 
 import httpx
 
+# RFC 6598 Shared Address Space (carrier-grade NAT / cloud-internal)
+_EXTRA_BLOCKED = [ipaddress.ip_network("100.64.0.0/10")]
+
 
 class BlockedURL(Exception):
     """Raised by the guard when a URL/host is not permitted."""
@@ -17,7 +20,7 @@ class BlockedURL(Exception):
 def is_blocked_host(host: str) -> bool:
     try:
         infos = socket.getaddrinfo(host, None)
-    except socket.gaierror:
+    except (socket.gaierror, OSError, UnicodeError):
         return True  # unresolvable -> block (fail closed)
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
@@ -27,6 +30,7 @@ def is_blocked_host(host: str) -> bool:
             or ip.is_private
             or ip.is_reserved
             or ip.is_multicast
+            or any(ip in net for net in _EXTRA_BLOCKED)
         ):
             return True
     return False

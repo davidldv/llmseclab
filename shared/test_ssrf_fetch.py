@@ -8,6 +8,10 @@ def test_blocks_link_local_imds():
     assert is_blocked_host("169.254.169.254") is True
 
 
+def test_blocks_cgnat_shared_address_space():
+    assert is_blocked_host("100.64.0.1") is True
+
+
 def test_blocks_private_and_loopback_and_ipv6_loopback():
     assert is_blocked_host("10.0.0.5") is True
     assert is_blocked_host("127.0.0.1") is True
