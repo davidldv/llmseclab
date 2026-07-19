@@ -36,5 +36,31 @@ reviewer-visible in `compute.tf`; the secure root removes it by moving
 both values into `aws_secretsmanager_secret` + task-definition `secrets`
 references instead of `environment`.
 
-Secure-side confirmation (`checkov -d infra/secure` clean run) is filled in
-by Task 6.
+`checkov -d infra/secure` reports **0 failed / 69 passed / 5 skipped**
+(Checkov 3.3.8, terraform framework). All seven catalog controls above are
+genuinely fixed (none skipped). The five skips are all *incidental*
+defense-in-depth policies outside the seven-item catalog, each requiring
+infra materially beyond this teaching lab's scope to fix for real; they are
+suppressed inline with `#checkov:skip=<ID>:<reason>` on the affected
+resource and listed here for auditability:
+
+## Secure root — scoped skips
+
+| Checkov ID | Resource | Reason |
+|---|---|---|
+| CKV_AWS_91 | `aws_lb.app` | ALB access logging needs a dedicated, bucket-policy-hardened S3 bucket (extra resource + policy wiring, not part of the seven deltas) |
+| CKV2_AWS_28 | `aws_lb.app` | Public ALB behind WAFv2 needs a WAF ACL + rule groups — separate infra surface, not one of the seven deltas |
+| CKV2_AWS_11 | `aws_vpc.main` | VPC flow logs need a log destination (S3/CloudWatch log group) + delivery IAM role — flow-log delivery infra is out of scope here |
+| CKV2_AWS_57 | `aws_secretsmanager_secret.openrouter` | Automatic secret rotation needs a Lambda rotation function — out of scope for this lab |
+| CKV2_AWS_57 | `aws_secretsmanager_secret.app` | Same as above |
+
+Beyond the seven deltas and these five skips, a handful of *free* hardening
+items were added while chasing a clean scan (cheap, a few lines each, no
+scope expansion): SG `description` fields (CKV_AWS_23), a locked-down VPC
+default security group (CKV2_AWS_12), the app security group now actually
+attached to the launch template via `vpc_security_group_ids` (CKV2_AWS_5),
+ALB deletion protection (CKV_AWS_150) and target-group health check
+(CKV_AWS_261), ECS container insights (CKV_AWS_65) and read-only root
+filesystem (CKV_AWS_336), and CMK encryption + an explicit key policy on
+Secrets Manager, ECR, and both KMS keys (CKV_AWS_149, CKV_AWS_136,
+CKV2_AWS_64).
