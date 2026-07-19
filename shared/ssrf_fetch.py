@@ -1,0 +1,42 @@
+"""URL fetcher for the ingest-from-URL RAG feature, plus the SSRF host guard.
+
+The guard is the ONLY difference between the vulnerable and secure apps'
+fetch wiring: the secure app passes guard=True, the vulnerable app guard=False.
+"""
+import ipaddress
+import socket
+from urllib.parse import urlparse
+
+import httpx
+
+
+class BlockedURL(Exception):
+    """Raised by the guard when a URL/host is not permitted."""
+
+
+def is_blocked_host(host: str) -> bool:
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return True  # unresolvable -> block (fail closed)
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (
+            ip.is_loopback
+            or ip.is_link_local
+            or ip.is_private
+            or ip.is_reserved
+            or ip.is_multicast
+        ):
+            return True
+    return False
+
+
+def fetch(url: str, *, guard: bool, client: httpx.Client) -> str:
+    if guard:
+        parsed = urlparse(url)
+        if parsed.scheme != "https":
+            raise BlockedURL(f"scheme not allowed: {parsed.scheme!r}")
+        if not parsed.hostname or is_blocked_host(parsed.hostname):
+            raise BlockedURL(f"host not allowed: {parsed.hostname!r}")
+    return client.get(url).text
