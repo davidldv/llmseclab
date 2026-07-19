@@ -11,7 +11,7 @@ every prior scenario — *the attack passes against the vulnerable side, fails
 against the secure side, and the two differ only in policy* — and expresses it
 at two levels:
 
-- **Static (IaC).** Two Terraform roots describe the *same* ECS Fargate
+- **Static (IaC).** Two Terraform roots describe the *same* ECS-on-EC2
   deployment of the two APIs. `infra/vulnerable/` carries seven realistic
   misconfigurations; `infra/secure/` is the hardened mirror. Checkov, run in
   GitHub Actions, fails on the vulnerable root (expected) and is clean on the
@@ -64,9 +64,13 @@ network exposure, IMDSv2, secrets, IaC scanning in CI), not generic DevOps.
 - **Offline-first, IaC + scan only.** No `apply`, $0, always-green CI.
 - **Scope includes the mocked SSRF→IMDS runtime scenario**, keeping the lab's
   attack-script DNA rather than shipping pure static analysis.
-- **Deploy target described by the Terraform: ECS Fargate** — richest
-  misconfiguration surface (task-role IAM, security groups, secrets, ECR,
-  CloudWatch, ALB) and the most common in AppSec JDs.
+- **Deploy target described by the Terraform: ECS on EC2** (launch template +
+  instance role + capacity provider) — chosen over Fargate specifically because
+  IMDSv2 (`metadata_options { http_tokens }`) is an EC2 construct: Fargate tasks
+  do not expose the instance metadata service, so the classic SSRF→IMDS
+  credential-theft scenario and the `CKV_AWS_79` finding only exist on EC2.
+  Still a rich misconfiguration surface (instance-role IAM, security groups,
+  secrets, ECR, CloudWatch, ALB).
 - **Primary scanner: Checkov** — per-policy pass/fail maps cleanly onto the
   offense/defense invariant. Trivy (already in the author's toolset) / tfsec are
   drop-in alternatives, noted, not used.
@@ -90,17 +94,17 @@ Runtime (mocked):  attacks/test_06_ssrf_imds.py
 
 ### Terraform roots
 
-Both roots describe the same ECS Fargate deployment of the two APIs: ECR
-repository, task definition, ECS service, ALB, VPC + subnets, security groups,
-CloudWatch log group, secrets, IAM task role. They differ *only* in security
-policy. Each vulnerable resource carries a one-line comment naming the Checkov
+Both roots describe the same ECS-on-EC2 deployment of the two APIs: ECR
+repository, EC2 launch template + capacity provider, ECS cluster/service/task
+definition, ALB, VPC + subnets, security groups, CloudWatch log group, secrets,
+IAM instance role. They differ *only* in security policy. Each vulnerable resource carries a one-line comment naming the Checkov
 ID it trips.
 
 ### Misconfiguration catalog
 
 | # | Misconfiguration (vulnerable) | Secure version | Checkov ID | Lesson |
 |---|---|---|---|---|
-| 1 | IAM task role with `Action: "*"`, `Resource: "*"` | Scoped to the two secret ARNs + log stream ARN | CKV_AWS_63 / CKV_AWS_1 | Least privilege / blast radius |
+| 1 | EC2 instance role with `Action: "*"`, `Resource: "*"` (the role IMDS serves) | Scoped to the two secret ARNs + log stream ARN | CKV_AWS_63 / CKV_AWS_1 | Least privilege / blast radius — this is the role SSRF→IMDS steals |
 | 2 | Security group `0.0.0.0/0` ingress, all ports | ALB-only ingress, restricted egress | CKV_AWS_260 / CKV_AWS_24 | Network exposure |
 | 3 | **IMDSv1 allowed** (`http_tokens = "optional"`) | `http_tokens = "required"` (IMDSv2) | CKV_AWS_79 | **Ties to the SSRF scenario** |
 | 4 | Secrets as plaintext `environment` vars in the task def | Referenced from Secrets Manager via `secrets` | env-secret policy | Secret handling |
