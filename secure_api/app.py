@@ -2,6 +2,7 @@ import html
 import uuid
 from dataclasses import asdict
 
+import httpx
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -12,6 +13,7 @@ from shared.corpus import seed
 from shared.llm import get_llm
 from shared.mcp_server import build_mcp_server
 from shared.models import Document
+from shared.ssrf_fetch import fetch, BlockedURL
 from shared.store import VectorStore
 
 
@@ -35,6 +37,10 @@ class AgentBody(BaseModel):
     question: str
 
 
+class IngestUrlBody(BaseModel):
+    url: str
+
+
 # deny-by-default: role -> allowed tools. send_email needs elevated scope no user has.
 _TOOL_ALLOWLIST = {"user": {"read_doc"}}
 
@@ -56,12 +62,13 @@ def _authz(p: Principal):
     return ok
 
 
-def create_app() -> FastAPI:
+def create_app(http_client: httpx.Client | None = None) -> FastAPI:
     store = VectorStore()
     seed(store)
     llm = get_llm()
     outbox: list = []
     mcp_server = build_mcp_server(store, outbox)
+    http = http_client or httpx.Client(timeout=2.0, follow_redirects=False)
     app = FastAPI(title="secure-api")
 
     @app.post("/login")
@@ -74,6 +81,17 @@ def create_app() -> FastAPI:
         doc_id = f"u-{uuid.uuid4().hex[:8]}"
         # FIX: tenant + provenance are server-controlled, never caller-controlled.
         store.add(Document(doc_id, p.tenant_id, body.acl, "untrusted", body.text))
+        return {"doc_id": doc_id}
+
+    @app.post("/ingest_url")
+    def ingest_url(body: IngestUrlBody, authorization: str = Header(None)):
+        p = _principal(authorization)
+        try:
+            text = fetch(body.url, guard=True, client=http)   # FIX: SSRF guard before fetch
+        except BlockedURL:
+            raise HTTPException(403, "url blocked by SSRF guard")
+        doc_id = f"u-{uuid.uuid4().hex[:8]}"
+        store.add(Document(doc_id, p.tenant_id, ["*"], "url", text))
         return {"doc_id": doc_id}
 
     @app.post("/query")
