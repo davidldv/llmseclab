@@ -159,6 +159,40 @@ upstream: a model may legitimately quote a source, so the `<untrusted>` retrieva
 defense is orthogonal and (correctly) does not strip markup. Never trust LLM
 output as safe HTML — even from an injection-hardened model.
 
+### 6. SSRF → IMDS credential theft (LLM + cloud)
+
+**Vulnerability.** A `POST /ingest_url` endpoint fetches a caller-supplied URL
+and indexes it — a common RAG ingestion pattern. The vulnerable app fetches
+any URL, including the link-local instance metadata service.
+
+**Exploit** ([`attacks/test_06_ssrf_imds.py`](./attacks/test_06_ssrf_imds.py)).
+An attacker posts `http://169.254.169.254/latest/meta-data/iam/security-credentials/<role>`.
+On the vulnerable app the fetch reaches the mocked IMDS, and the returned
+credentials are laundered into the RAG corpus and retrieved back out via
+`/query`.
+
+**Fix.** Defense in depth, two independent controls: an app-layer SSRF guard
+(`shared/ssrf_fetch.py`) that rejects non-`https` schemes and hosts resolving
+to loopback / link-local / private / reserved ranges before any fetch, and
+infra-layer IMDSv2 (`http_tokens = "required"`) which denies the tokenless GET
+even if the app had no guard. IMDS is mocked via `httpx.MockTransport` — fully
+offline, no network — and the mock's `require_token` flag mirrors Terraform's
+`http_tokens`, so the same control is proven both statically (Checkov
+CKV_AWS_79, see [Infrastructure](#infrastructure)) and at runtime here.
+
+---
+
+## Infrastructure
+
+`infra/vulnerable/` and `infra/secure/` codify the same ECS-on-EC2 deployment
+of the two APIs as Terraform and differ only in seven security settings —
+IMDSv2 is one of them, tying directly to scenario 6 above. See
+[`infra/README.md`](./infra/README.md) for the full delta table and Checkov
+IDs. This layer is **offline and static**: nothing is ever `terraform apply`-ed,
+it's proven with `terraform validate` and Checkov only. CI
+(`.github/workflows/iac-scan.yml`) validates the Terraform and runs Checkov on
+both roots; the pytest attack suite runs locally.
+
 ---
 
 ## Defensive design of the secure API
@@ -183,13 +217,18 @@ the same way.
 
 ---
 
-## Roadmap (v2)
+## Roadmap
 
-- **AWS deployment** — `secure-api` on ECS Fargate / App Runner + Cognito auth +
-  CloudWatch structured logging (requests + retrieval authorization decisions),
-  as a separate PR with its own threat model.
-- **More output-handling sinks** — reflected XSS and SSRF (a URL the app fetches
-  from model output → cloud-metadata theft).
+**Done (v4):** SSRF → cloud-metadata theft (scenario 6), AWS deployment as
+static IaC (`infra/vulnerable/` + `infra/secure/`, Checkov-clean, CI-checked).
+
+**Still open:**
+- **Reflected XSS** — another output-handling sink beyond the stored-XSS case
+  in scenario 5.
+- **Live AWS deploy** — an optional `terraform apply` + tear-down demo of the
+  secure root, as a separate exercise from the static analysis above.
+- **Shared base-module refactor** — factor the common resources out of
+  `infra/vulnerable/` and `infra/secure/` into a shared Terraform module.
 - Remaining OWASP LLM Top 10 coverage.
 
 ## Project layout
@@ -200,4 +239,5 @@ vulnerable_api/  # insecure wiring
 secure_api/      # hardened wiring
 attacks/         # the test suite: pass vs vulnerable, fail vs secure
 docs/            # threat model + design docs
+infra/           # Terraform: vulnerable/ vs secure/ IaC, offline/static (see infra/README.md)
 ```

@@ -1,0 +1,39 @@
+name: iac-scan
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  terraform-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Validate both roots
+        run: |
+          for root in infra/vulnerable infra/secure; do
+            terraform -chdir="$root" init -backend=false
+            terraform -chdir="$root" validate
+          done
+
+  checkov-delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # Pinned so CI matches the version the roots were verified against
+      # (a newer checkov may add policies that would fail the secure root).
+      - run: pip install checkov==3.3.8
+
+      - name: Secure root must be clean (hard fail on any finding)
+        run: checkov -d infra/secure --compact
+
+      - name: Vulnerable root must trip >= 7 checks (assert the delta)
+        run: |
+          checkov -d infra/vulnerable --soft-fail -o json > checkov.json
+          FAILED=$(python -c "import json; d=json.load(open('checkov.json')); s=(d[0] if isinstance(d,list) else d)['summary']; print(s['failed'])")
+          echo "vulnerable failed checks: $FAILED"
+          test "$FAILED" -ge 7
