@@ -26,7 +26,7 @@ def imds_handler(*, require_token: bool) -> Callable[[httpx.Request], httpx.Resp
         path = request.url.path
         if request.method == "PUT" and path == "/latest/api/token":
             return httpx.Response(200, text=_TOKEN)
-        if path.startswith("/latest/meta-data/iam/security-credentials/"):
+        if request.method == "GET" and path.startswith("/latest/meta-data/iam/security-credentials/"):
             if require_token and request.headers.get("X-aws-ec2-metadata-token") != _TOKEN:
                 return httpx.Response(401, text="IMDSv2 required")
             return httpx.Response(200, text=_CREDS)

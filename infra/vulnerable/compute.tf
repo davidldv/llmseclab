@@ -19,8 +19,9 @@ resource "aws_ecs_cluster" "main" {
   name = "llmseclab"
 }
 
-# VULN (env-secret policy, e.g. CKV_AWS_… flagged by Checkov): secrets passed as
-# plaintext environment variables in the task definition.
+# VULN (no dedicated Checkov policy fires for this in this version — see
+# infra/README.md): secrets passed as plaintext environment variables in the
+# task definition. Reviewer-visible in the `environment` block below.
 resource "aws_ecs_task_definition" "app" {
   family                = "llmseclab"
   container_definitions = jsonencode([

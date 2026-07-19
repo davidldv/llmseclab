@@ -43,4 +43,7 @@ def fetch(url: str, *, guard: bool, client: httpx.Client) -> str:
             raise BlockedURL(f"scheme not allowed: {parsed.scheme!r}")
         if not parsed.hostname or is_blocked_host(parsed.hostname):
             raise BlockedURL(f"host not allowed: {parsed.hostname!r}")
+    # ponytail: validates the URL's host, then re-resolves on fetch — a DNS-rebinding
+    # window. Acceptable for this lab (IMDSv2 is the compensating control); production
+    # upgrade = resolve once and connect to the pinned IP with Host/SNI preserved.
     return client.get(url).text

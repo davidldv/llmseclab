@@ -56,6 +56,14 @@ scenario isolates one RAG-specific flaw.
   (offline, no network); `require_token` in the test mirrors Terraform's
   `http_tokens`, so the same control is proven both statically (Checkov
   CKV_AWS_79) and at runtime (this attack).
+- Known limitations: the app-layer guard resolves the host once during
+  validation, then `httpx` re-resolves on the actual fetch — a DNS-rebinding
+  window (public IP at check-time, `169.254.169.254` at fetch-time) that this
+  lab does not close (see the comment in `shared/ssrf_fetch.py`). This is why
+  the control is layered: even if the guard is bypassed via rebinding, IMDSv2
+  still denies the tokenless GET, so credential theft still fails. A
+  production-grade guard would resolve once and connect to the pinned IP
+  (with Host/SNI preserved) instead of trusting a second resolution.
 
 ## Infrastructure misconfiguration catalog (Terraform + Checkov)
 
@@ -68,7 +76,10 @@ transport security) are proven statically only. CI
 (`.github/workflows/iac-scan.yml`) validates the Terraform and runs Checkov on
 both roots; the pytest attack suite runs locally.
 
-## AWS target architecture (v2 — designed, not built)
+## AWS target architecture (v2 — designed, not built) (original v2 sketch — superseded by the v4 IaC in `infra/`)
 secure-api container -> ECS Fargate / App Runner behind ALB; Cognito auth;
 CloudWatch structured logging of requests + retrieval authorization decisions;
 secrets in SSM Parameter Store.
+
+See `infra/README.md` for the actual built design (ECS-on-EC2, Secrets Manager,
+IMDSv2) that shipped in v4.

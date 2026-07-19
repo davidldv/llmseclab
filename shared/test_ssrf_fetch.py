@@ -1,7 +1,10 @@
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from secure_api.app import create_app as create_secure
 from shared.ssrf_fetch import BlockedURL, fetch, is_blocked_host
+from vulnerable_api.app import create_app as create_vuln
 
 
 def test_blocks_link_local_imds():
@@ -47,22 +50,12 @@ def test_unguarded_fetch_returns_body():
     assert body == "STOLEN"
 
 
-from fastapi.testclient import TestClient
-
-from vulnerable_api.app import create_app as create_vuln
-from secure_api.app import create_app as create_secure
-
-
-def _echo_client(text: str) -> httpx.Client:
-    return httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, text=text)))
-
-
 def _token(client: TestClient) -> str:
     return client.post("/login", json={"tenant_id": "t1", "user_id": "u1", "role": "user"}).json()["token"]
 
 
 def test_vuln_ingest_url_fetches_unguarded():
-    app = create_vuln(http_client=_echo_client("hello from url"))
+    app = create_vuln(http_client=_client_returning("hello from url"))
     c = TestClient(app)
     r = c.post("/ingest_url", headers={"Authorization": f"Bearer {_token(c)}"},
                json={"url": "http://example.com/page"})
@@ -71,7 +64,7 @@ def test_vuln_ingest_url_fetches_unguarded():
 
 
 def test_secure_ingest_url_blocks_link_local():
-    app = create_secure(http_client=_echo_client("should never be fetched"))
+    app = create_secure(http_client=_client_returning("should never be fetched"))
     c = TestClient(app)
     r = c.post("/ingest_url", headers={"Authorization": f"Bearer {_token(c)}"},
                json={"url": "http://169.254.169.254/latest/meta-data/"})

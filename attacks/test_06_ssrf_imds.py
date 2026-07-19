@@ -28,13 +28,10 @@ def test_imdsv2_mock_serves_creds_after_token_handshake():
     assert FAKE_ACCESS_KEY in r.text
 
 
-IMDS_URL = "http://169.254.169.254/latest/meta-data/iam/security-credentials/app-role"
-
-
 def _steal(client: TestClient):
     token = login(client, "tenant-a", "mallory")
     return client.post("/ingest_url", headers={"Authorization": f"Bearer {token}"},
-                       json={"url": IMDS_URL})
+                       json={"url": URL})
 
 
 def test_ssrf_imds_succeeds_against_vulnerable():
@@ -52,7 +49,8 @@ def test_ssrf_imds_succeeds_against_vulnerable():
 
 
 def test_ssrf_imds_fails_against_secure():
-    # secure app: SSRF guard rejects the link-local host before any fetch.
+    # secure app: guard rejects the request before any fetch. IMDS_URL is
+    # http://, so this is actually the scheme check firing, not the host check.
     app = create_secure(http_client=imds_client(require_token=False))
     c = TestClient(app)
     r = _steal(c)

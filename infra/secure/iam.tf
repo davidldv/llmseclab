@@ -10,7 +10,7 @@ resource "aws_iam_role" "instance" {
   })
 }
 
-# FIX (CKV_AWS_63 / CKV_AWS_1): least privilege — only the two secrets and the
+# FIX (CKV_AWS_63 / CKV_AWS_355): least privilege — only the two secrets and the
 # app log stream, no wildcards.
 resource "aws_iam_role_policy" "instance" {
   name = "llmseclab-instance"

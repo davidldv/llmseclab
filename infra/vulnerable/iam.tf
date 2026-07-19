@@ -10,7 +10,7 @@ resource "aws_iam_role" "instance" {
   })
 }
 
-# VULN (CKV_AWS_63 / CKV_AWS_1): wildcard action + resource. This is the role
+# VULN (CKV_AWS_63 / CKV_AWS_355): wildcard action + resource. This is the role
 # IMDS serves — SSRF->IMDS steals exactly these credentials.
 resource "aws_iam_role_policy" "instance" {
   name = "llmseclab-instance"
